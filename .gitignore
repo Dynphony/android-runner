@@ -1,0 +1,11 @@
+node_modules/
+*.apk
+*.zip
+play
+play.exe
+manifest.json
+release-notes.md
+.env
+play-tool/
+token.txt
+.tools/
