@@ -28,10 +28,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Checkout Play source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           repository: NicknineTheEagle/google
           ref: bf5f045903ef7dd3597b0cb594a42e8606d4cafe
