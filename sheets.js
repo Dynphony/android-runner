@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const { sign } = require('node:crypto');
 const { parseDetails, requireDetail, requireVersionCode } = require('./details');
 
 function formatDate(value) {
@@ -50,19 +51,35 @@ async function appendRow() {
   }
   const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
   const row = createRow(process.env.APP_OUTPUT, manifest, process.env.GITHUB_REPOSITORY);
-  const { google } = require('googleapis');
-  const auth = new google.auth.GoogleAuth({
-    credentials,
-    scopes: ['https://www.googleapis.com/auth/spreadsheets'],
+  if (typeof credentials.client_email !== 'string' || typeof credentials.private_key !== 'string') {
+    throw new Error('Service account email and private key are required.');
+  }
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const assertion = [encode({ alg: 'RS256', typ: 'JWT' }), encode({
+    iss: credentials.client_email,
+    scope: 'https://www.googleapis.com/auth/spreadsheets',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600,
+  })].join('.');
+  const signature = sign('RSA-SHA256', Buffer.from(assertion), credentials.private_key).toString('base64url');
+  const auth = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${assertion}.${signature}` }),
+    signal: AbortSignal.timeout(30000),
   });
-  const sheets = google.sheets({ version: 'v4', auth: await auth.getClient() });
-  await sheets.spreadsheets.values.append({
-    spreadsheetId,
-    range: 'Roblox',
-    valueInputOption: 'RAW',
-    insertDataOption: 'INSERT_ROWS',
-    requestBody: { values: [row] },
+  if (!auth.ok) throw new Error(`Google authentication failed: HTTP ${auth.status}`);
+  const token = await auth.json();
+  if (!token.access_token) throw new Error('Google returned no access token.');
+  const endpoint = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/Roblox:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ values: [row] }),
+    signal: AbortSignal.timeout(30000),
   });
+  if (!response.ok) throw new Error(`Google Sheets append failed: HTTP ${response.status}`);
   console.log('Appended release to Google Sheets.');
 }
 
@@ -73,4 +90,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { formatDate, createRow };
+module.exports = { formatDate, createRow, appendRow };
